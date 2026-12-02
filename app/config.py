@@ -47,5 +47,10 @@ class Settings(BaseSettings):
     # true for a trusted-LAN deployment whose calendars live on the LAN (Nextcloud, Radicale...).
     allow_private_feed_urls: bool = False
 
+    # Hibou's /api/diddy/events: each user's phone and watch events are passed on there, signed
+    # with that user's API key (app/notify/hibou.py). Empty: nothing is passed on.
+    hibou_events_url: str = ""
+    hibou_timeout_seconds: float = 5
+
 
 settings = Settings()

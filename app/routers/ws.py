@@ -16,6 +16,7 @@ from app.notify.connection_manager import manager
 from app.notify.dispatcher import resend_now
 from app.notify.geofence import check_todo_list_geofences
 from app.notify.heart_rate import record_heart_rate
+from app.notify.hibou import message_event, phone_event, tell
 from app.notify.location import record_location
 from app.schemas import AckMessage, DeliveredMessage, HeartRateMessage, LocationMessage, WatchReadyMessage
 
@@ -97,7 +98,7 @@ _HANDLERS: dict[str, tuple[type[BaseModel], Callable[[str, Any], Awaitable[dict 
 }
 
 
-async def _handle_message(user_id: str, text: str) -> dict | None:
+async def _handle_message(user_id: str, text: str, api_key: str = "") -> dict | None:
     try:
         raw = json.loads(text)
     except json.JSONDecodeError:
@@ -116,7 +117,10 @@ async def _handle_message(user_id: str, text: str) -> dict | None:
         return None
     if msg_type in _FROM_THE_WATCH:
         await _mark_seen(user_id, watch=True)
-    return await on_message(user_id, message)
+    reply = await on_message(user_id, message)
+    # Only once it is kept here: Hibou is told of what Diddy took in.
+    tell(api_key, message_event(msg_type, message))
+    return reply
 
 
 @router.websocket("/ws")
@@ -135,6 +139,7 @@ async def companion_ws(
 
     await manager.connect(user.id, websocket)
     await _mark_seen(user.id)
+    tell(user.api_key, phone_event(True))
     try:
         while True:
             frame = await websocket.receive()
@@ -148,7 +153,7 @@ async def companion_ws(
             # One bad message (or a transient DB error handling it) mustn't cost the phone its
             # connection - it'd have to reconnect, and anything sent meanwhile gets delayed.
             try:
-                reply = await _handle_message(user.id, text)
+                reply = await _handle_message(user.id, text, user.api_key)
             except Exception:
                 logger.exception("Failed to handle message from user %s: %r", user.id, text[:200])
                 continue
@@ -164,4 +169,6 @@ async def companion_ws(
         pass
     finally:
         manager.disconnect(user.id, websocket)
+        # Before the await: a cancelled handler would never get past it.
+        tell(user.api_key, phone_event(manager.is_connected(user.id)))
         await _mark_seen(user.id)
