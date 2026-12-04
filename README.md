@@ -83,18 +83,16 @@ Android app), but nothing here does TLS itself.
 
 1. On the target host, set up the app as in **Running** above (`uv sync --extra dev`,
    `alembic upgrade head` — the first time, see **Database migrations**' stamping note if
-   you're on a pre-Alembic install), but skip `--reload`. Bind uvicorn to loopback only — it
-   should never be reachable except through the proxy — and run it detached, e.g. in a
-   `screen`/`tmux` session or with `nohup`:
+   you're on a pre-Alembic install), but skip `--reload`. Run it under systemd with
+   `deploy/diddy.service`: uvicorn on loopback only (port 8090, reachable only through the
+   proxy), no access log, started at boot and restarted after a crash:
    ```bash
-   nohup uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 >> uvicorn.log 2>&1 &
-   disown
+   sudo cp deploy/diddy.service /etc/systemd/system/ && sudo systemctl daemon-reload
+   sudo systemctl enable --now diddy
    ```
-   There's no process supervisor here, so a crash or reboot won't bring it back on its
-   own — you're restarting it by hand (`pkill -f 'uvicorn app.main:app'`, then rerun the
-   command above) when needed. Every future deploy: pull the new code, `uv run alembic
-   upgrade head` *before* restarting uvicorn (new code may assume a column/table a pending
-   migration adds), then restart.
+   Every future deploy: pull the new code, `uv sync --frozen`, `uv run alembic upgrade head`
+   *before* restarting (new code may assume a column/table a pending migration adds), then
+   `sudo systemctl restart diddy`. Logs: `journalctl -u diddy`.
 2. Point DNS at the host, then set up nginx to reverse-proxy the API — copy `deploy/nginx.conf.example` to `/etc/nginx/sites-available/diddy`, edit
    `server_name`, symlink into `sites-enabled`,
    `nginx -t`, `systemctl reload nginx`, then run `sudo certbot --nginx -d your-domain.example`
