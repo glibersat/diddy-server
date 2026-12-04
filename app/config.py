@@ -2,19 +2,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_prefix="DIDDY_")
+    # A setting that no longer exists (the old ICS, to-do and digest ones) is ignored, so a
+    # server's .env written for an older Diddy doesn't stop it from starting.
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="DIDDY_", extra="ignore")
 
     database_url: str = "sqlite:///./diddy.db"
     default_timezone: str = "UTC"
 
-    daily_tick_seconds: int = 60
-    # How often to check ICS sources for due reminders - NOT how often their feeds get
-    # re-fetched (that's each source's own `refresh_minutes`, throttled separately - see
-    # app/scheduler/ics.py::run_ics_source_tick). This interval is the ceiling on how late a
-    # reminder can arrive relative to its offset, so it's worth keeping short: the due-check
-    # itself is cheap, it only hits the network for sources whose fetch cache is stale.
-    ics_refresh_seconds: int = 60
-    todo_refresh_seconds: int = 300
     dispatch_tick_seconds: int = 15
 
     # A `trigger` over the companion WebSocket is fire-and-forget: no delivery guarantee, and no
@@ -40,12 +34,6 @@ class Settings(BaseSettings):
     # How long one WebSocket send may take before that socket is treated as dead and dropped -
     # without it, a single stalled client (full TCP buffer) holds up dispatch for every user.
     ws_send_timeout_seconds: float = 5
-
-    # ICS feeds and CalDAV lists are fetched server-side from user-supplied URLs, so by default
-    # anything resolving to a loopback/private/link-local address (including via a redirect) is
-    # refused - otherwise any user could make the server probe its own internal network. Set
-    # true for a trusted-LAN deployment whose calendars live on the LAN (Nextcloud, Radicale...).
-    allow_private_feed_urls: bool = False
 
     # Hibou's /api/diddy/events: each user's phone and watch events are passed on there, signed
     # with that user's API key (app/notify/hibou.py). Empty: nothing is passed on.

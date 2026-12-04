@@ -28,7 +28,7 @@ class FakeConnectionManager:
 def _pending_notification(user_id: str, dedupe_key: str = "d1") -> Notification:
     return Notification(
         user_id=user_id,
-        rule_type=RuleType.daily_schedule,
+        rule_type=RuleType.manual,
         rule_id="rule-1",
         dedupe_key=dedupe_key,
         scheduled_for=datetime.now(UTC),

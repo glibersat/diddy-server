@@ -14,10 +14,7 @@ from app.models import AckAction, User
 from app.notify.ack import record_ack, record_delivered
 from app.notify.connection_manager import manager
 from app.notify.dispatcher import resend_now
-from app.notify.geofence import check_todo_list_geofences
-from app.notify.heart_rate import record_heart_rate
 from app.notify.hibou import message_event, phone_event, tell
-from app.notify.location import record_location
 from app.schemas import AckMessage, DeliveredMessage, HeartRateMessage, LocationMessage, WatchReadyMessage
 
 logger = logging.getLogger("diddy.routers.ws")
@@ -56,13 +53,6 @@ async def _mark_seen(user_id: str, watch: bool = False) -> None:
         logger.exception("Could not record that user %s's phone was seen", user_id)
 
 
-def _record_location_and_check_geofences(db: Session, user_id: str, message: LocationMessage) -> None:
-    location = record_location(
-        db, user_id, message.latitude, message.longitude, message.accuracy, message.timestamp
-    )
-    check_todo_list_geofences(db, user_id, location)
-
-
 async def _on_ack(user_id: str, message: AckMessage) -> None:
     await run_in_threadpool(_in_session, record_ack, user_id, AckAction(message.action), message.snoozedMinutes)
 
@@ -77,15 +67,15 @@ async def _on_watch_ready(user_id: str, message: WatchReadyMessage) -> None:  # 
         await resend_now(db, user_id)
 
 
-async def _on_heart_rate(user_id: str, message: HeartRateMessage) -> dict:
-    await run_in_threadpool(_in_session, record_heart_rate, user_id, message.bpm, message.timestamp)
-    # Only sent once the row is committed: the phone drops the reading from its pending queue
-    # on this, and resends anything still unacked on its next connection.
+async def _on_heart_rate(user_id: str, message: HeartRateMessage) -> dict:  # noqa: ARG001
+    # Diddy keeps no history: the reading only goes on to Hibou (see _handle_message). The phone
+    # drops it from its pending queue on this ack, and resends anything unacked on reconnect.
     return {"type": "heart_rate_ack", "timestamp": message.timestamp}
 
 
-async def _on_location(user_id: str, message: LocationMessage) -> None:
-    await run_in_threadpool(_in_session, _record_location_and_check_geofences, user_id, message)
+async def _on_location(user_id: str, message: LocationMessage) -> None:  # noqa: ARG001
+    # Kept nowhere here: whether she arrived somewhere is Hibou's to decide, from what it's told.
+    return None
 
 
 # A handler may return a payload to send back on the same socket (e.g. `heart_rate_ack`).
@@ -118,7 +108,7 @@ async def _handle_message(user_id: str, text: str, api_key: str = "") -> dict | 
     if msg_type in _FROM_THE_WATCH:
         await _mark_seen(user_id, watch=True)
     reply = await on_message(user_id, message)
-    # Only once it is kept here: Hibou is told of what Diddy took in.
+    # Only once it is handled here: Hibou is told of what Diddy took in.
     tell(api_key, message_event(msg_type, message))
     return reply
 

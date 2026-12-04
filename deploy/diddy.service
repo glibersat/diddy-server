@@ -1,0 +1,25 @@
+# Diddy as a systemd service, so it starts with the machine and comes back after a crash
+# (it used to run by hand in a tmux pane). Loopback only: nginx is the way in.
+#
+# Install:  sudo cp deploy/diddy.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#           sudo systemctl enable --now diddy
+# Deploy:   git pull --ff-only, uv sync --frozen, uv run alembic upgrade head,
+#           sudo systemctl restart diddy
+# Logs:     journalctl -u diddy
+
+[Unit]
+Description=Diddy, the phone and watch link of Hibou
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/diddy/diddy-server
+# No access log: older phone apps put their API key in the WebSocket URL's query string.
+ExecStart=/home/ubuntu/diddy/diddy-server/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8090 --no-access-log
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
