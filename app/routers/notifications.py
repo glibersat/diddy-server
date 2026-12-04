@@ -7,7 +7,6 @@ from app import schemas
 from app.auth import get_current_user
 from app.db import get_db
 from app.models import Notification, NotificationStatus, RuleType, User
-from app.notify.next_up import NextReminder, next_reminder
 from app.notify.queue import enqueue_notification
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
@@ -75,10 +74,3 @@ def cancel_notification(
     db.commit()
     if not cancelled:
         raise HTTPException(status.HTTP_409_CONFLICT, "Notification has already gone out")
-
-
-@router.get("/next", response_model=schemas.NextReminderOut | None)
-def get_next_notification(
-    user: User = Depends(get_current_user), db: Session = Depends(get_db)
-) -> NextReminder | None:
-    return next_reminder(db, user.id)

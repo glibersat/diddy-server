@@ -6,24 +6,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import (
-    alerts,
-    heart_rate,
-    ics_sources,
-    location,
-    notifications,
-    phone,
-    schedules,
-    todo_lists,
-    users,
-    ws,
-)
+from app.routers import alerts, notifications, phone, users, ws
 from app.db import SessionLocal
 from app.notify.dispatcher import run_dispatch_loop
 from app.scheduler.jobs import build_scheduler
 
 logging.basicConfig(level=logging.INFO)
-# At INFO httpx logs every URL it fetches, and a calendar feed's URL is its password.
+# At INFO httpx logs every URL it posts to; keep the log to what matters.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
@@ -43,7 +32,7 @@ async def lifespan(app: FastAPI):
             await dispatch_loop
 
 
-app = FastAPI(title="Diddy Notification Server", lifespan=lifespan)
+app = FastAPI(title="Diddy: the phone and watch link", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -53,12 +42,7 @@ app.add_middleware(
 )
 
 app.include_router(users.router)
-app.include_router(schedules.router)
-app.include_router(ics_sources.router)
-app.include_router(todo_lists.router)
 app.include_router(notifications.router)
-app.include_router(heart_rate.router)
-app.include_router(location.router)
 app.include_router(phone.router)
 app.include_router(alerts.router)
 app.include_router(ws.router)

@@ -1,19 +1,10 @@
-# Diddy Notification Server
+# Diddy: the phone and watch link
 
-Per-user notification backend for ADHD-friendly watch reminders. Two criteria today:
-
-- **Daily schedule** (`/schedules`) — fire a message every day at a fixed local time, e.g. "take
-  your meds".
-- **ICS reminders** (`/ics-sources`) — parse a personal ICS export and remind N minutes before
-  each event. Each source's `refresh_minutes` only throttles re-fetching that remote feed - the
-  due-check that actually fires reminders runs every `DIDDY_ICS_REFRESH_SECONDS` regardless, off
-  a cached copy of the feed, so a reminder's timing isn't at the mercy of the fetch cadence. See
-  `app/scheduler/ics.py::run_ics_source_tick`.
-- **Todo lists** (`/todo-lists`) — sync a CalDAV calendar's VTODOs, optionally tied to a place
-  (lat/lng + radius, in 100m steps): the first time the phone's reported location comes within
-  that radius, a reminder fires listing the list's pending items - e.g. a shopping list that
-  nudges you once you're near the store. See `app/scheduler/todo.py` (sync) and
-  `app/notify/geofence.py` (the arrival check, run against every `location` message over the WS).
+Diddy carries reminders from Hibou to the wearer's watch, through the phone app, and brings back
+what the watch says: a press on a reminder, its delivery, heart rate, the phone's position, a
+request to ring the phone. It decides nothing on its own: what to remind, and when, is Hibou's,
+which queues each reminder with `POST /notifications`. Daily routines, agendas, CalDAV lists and
+places used to live here; Hibou took them over (its `owl import-diddy` brings the old rows in).
 
 Delivery follows the companion app's protocol
 (`../companion-android/docs/backend-protocol.md`, mirroring InfiniTime's BLE
@@ -23,8 +14,8 @@ back once the wearer actually acts on it. There's no delivery guarantee in the p
 so unacked triggers are automatically resent (`DIDDY_ACK_TIMEOUT_SECONDS`, capped at
 `DIDDY_MAX_SEND_ATTEMPTS`).
 
-`rule_type` + `dedupe_key` on the `Notification` table is the seam a future rule type (e.g. a
-GenAI daily-summary job) plugs into without touching delivery.
+Phone and watch events (presses, deliveries, the watch coming back, positions) are passed on to
+Hibou at `DIDDY_HIBOU_EVENTS_URL`, signed with that user's API key (`app/notify/hibou.py`).
 
 ## Running
 
@@ -77,38 +68,18 @@ uv run pytest
 
 - `POST /users` — create a user, returns `api_key` (send it as `X-API-Key` on every other call)
 - `GET /users/me`
-- `POST/GET/PATCH/DELETE /schedules` — daily schedules
-- `POST/GET/PATCH/DELETE /ics-sources` — ICS reminder sources
-- `POST/GET/PATCH/DELETE /todo-lists` — CalDAV todo lists, `GET /todo-lists/{id}/items` for the
-  last-synced items
+- `POST /notifications` — queue a reminder or alert (Hibou's way in), `DELETE /notifications/{id}`
+  while it hasn't gone out
 - `GET /notifications` — outbox/audit log, including ack status
-- `GET /heart-rate?since=...&until=...` — bpm readings from the watch, optionally windowed
-- `WS /ws` — companion app connection (`X-API-Key` header, or legacy `?api_key=...`): receives `trigger`, sends `ack`/`delivered`/`heart_rate` (answered with `heart_rate_ack`)
-
-## Frontend
-
-`frontend/` is a Vite + Vue 3 + TypeScript app for configuring daily reminders and ICS sources
-(create/log in with an API key, then manage `/schedules` and `/ics-sources`). It talks to this
-server directly over HTTP, so the backend must be running with CORS enabled (already configured
-in `app/main.py`).
-
-```bash
-cd frontend
-npm install
-npm run dev  # http://localhost:5173, expects the API at http://localhost:8000
-```
-
-Set `VITE_API_BASE` (e.g. in `frontend/.env.local`) to point at a different backend URL.
+- `POST /alerts` — a one-shot alert, `POST /phone/ring` — ring the phone
+- `WS /ws` — companion app connection (`X-API-Key` header, or legacy `?api_key=...`): receives
+  `trigger`, sends `ack`/`delivered`/`watch_ready`/`heart_rate` (answered with `heart_rate_ack`)/`location`
 
 ## Deployment
 
 For anything beyond your own LAN, terminate TLS in front of uvicorn — the companion app
 supports `wss://`/`https://` out of the box (`BackendClient.buildWebSocketUrl` in the
 Android app), but nothing here does TLS itself.
-
-ICS feeds and CalDAV lists hosted on your LAN (Nextcloud, Radicale, ...) are refused by default,
-so users can't make the server probe its own network - set `DIDDY_ALLOW_PRIVATE_FEED_URLS=true`
-on a trusted-LAN deployment that needs them.
 
 1. On the target host, set up the app as in **Running** above (`uv sync --extra dev`,
    `alembic upgrade head` — the first time, see **Database migrations**' stamping note if
@@ -124,30 +95,15 @@ on a trusted-LAN deployment that needs them.
    command above) when needed. Every future deploy: pull the new code, `uv run alembic
    upgrade head` *before* restarting uvicorn (new code may assume a column/table a pending
    migration adds), then restart.
-2. Build the frontend against the same domain and put the build where nginx will serve it
-   from. Since nginx will proxy the API from the same origin (next step), point
-   `VITE_API_BASE` at an empty string so the app calls relative paths (`/users`, `/ws`, ...)
-   instead of hardcoding a host:
-   ```bash
-   cd frontend
-   npm install
-   VITE_API_BASE= npm run build
-   sudo mkdir -p /var/www/diddy-frontend
-   sudo cp -r dist/. /var/www/diddy-frontend/
-   ```
-3. Point DNS at the host, then set up nginx to both serve that build and reverse-proxy the
-   API — copy `deploy/nginx.conf.example` to `/etc/nginx/sites-available/diddy`, edit
-   `server_name` and `root` (must match the path used above), symlink into `sites-enabled`,
+2. Point DNS at the host, then set up nginx to reverse-proxy the API — copy `deploy/nginx.conf.example` to `/etc/nginx/sites-available/diddy`, edit
+   `server_name`, symlink into `sites-enabled`,
    `nginx -t`, `systemctl reload nginx`, then run `sudo certbot --nginx -d your-domain.example`
    to provision the cert (certbot rewrites the TLS block and sets up auto-renewal). See the
    comments in that file for why `/ws` needs its own `location` block (Upgrade headers, long
    timeouts, no access log — older clients pass `?api_key=...`, which shouldn't land in plaintext logs),
-   why `/users` is rate-limited (it's the one endpoint reachable with no API key at all), and
-   why the frontend route (`/`) falls back to `index.html` (vue-router's history mode needs
-   that for deep links to survive a refresh).
-4. In the companion app's server field, enter `https://your-domain.example` — the app maps
-   that to `wss://` automatically for the `/ws` connection. Open the same URL in a browser
-   to reach the frontend.
+   why `/users` is rate-limited (it's the one endpoint reachable with no API key at all).
+3. The phone app gets the server's address and its key from Hibou's page; it maps
+   `https://` to `wss://` for the `/ws` connection.
 
 **Known gap:** `POST /users` has no auth beyond being reachable at all — anyone who finds
 the host can register an account. Fine for a short-lived first test with a disposable
