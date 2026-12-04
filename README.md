@@ -85,7 +85,7 @@ Android app), but nothing here does TLS itself.
    `alembic upgrade head` — the first time, see **Database migrations**' stamping note if
    you're on a pre-Alembic install), but skip `--reload`. Run it under systemd with
    `deploy/diddy.service`: uvicorn on loopback only (port 8090, reachable only through the
-   proxy), no access log, started at boot and restarted after a crash:
+   proxy), no access log and only warnings (older apps put their key in the WebSocket URL), started at boot and restarted after a crash:
    ```bash
    sudo cp deploy/diddy.service /etc/systemd/system/ && sudo systemctl daemon-reload
    sudo systemctl enable --now diddy

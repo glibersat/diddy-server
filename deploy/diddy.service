@@ -16,8 +16,9 @@ Wants=network-online.target
 Type=simple
 User=ubuntu
 WorkingDirectory=/home/ubuntu/diddy/diddy-server
-# No access log: older phone apps put their API key in the WebSocket URL's query string.
-ExecStart=/home/ubuntu/diddy/diddy-server/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8090 --no-access-log
+# No access log and only warnings: older phone apps put their API key in the WebSocket URL's
+# query string, and uvicorn logs WebSocket connections at the info level, access log or not.
+ExecStart=/home/ubuntu/diddy/diddy-server/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8090 --no-access-log --log-level warning
 Restart=on-failure
 RestartSec=5
 
